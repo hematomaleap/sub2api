@@ -69,6 +69,13 @@ func TestUpdateServicePerformUpdateNoUpdateReturnsSentinel(t *testing.T) {
 	require.ErrorIs(t, err, ErrNoUpdateAvailable)
 }
 
+func TestCompareVersionsSupportsBEpusdtRevisions(t *testing.T) {
+	require.Less(t, compareVersions("0.1.159-bepusdt.1", "0.1.159-bepusdt.2"), 0)
+	require.Greater(t, compareVersions("v0.1.159-bepusdt.2", "v0.1.159-bepusdt.1"), 0)
+	require.Zero(t, compareVersions("0.1.159-bepusdt.1", "v0.1.159-bepusdt.1"))
+	require.Less(t, compareVersions("0.1.158-bepusdt.9", "0.1.159-bepusdt.1"), 0)
+}
+
 func newRollbackTestService(current string, releases []*GitHubRelease) *UpdateService {
 	return NewUpdateService(
 		&updateServiceCacheStub{},
