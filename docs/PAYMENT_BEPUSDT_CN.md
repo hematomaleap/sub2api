@@ -44,7 +44,7 @@ docker run -d --name bepusdt --restart=unless-stopped \
 | 字段 | 说明 |
 |---|---|
 | API 基础地址 | 独立 BEpusdt 地址，如 `https://pay.example.com`，不带 API 路径 |
-| API 对接令牌 | BEpusdt 后台生成的对接令牌，Sub2API 会加密保存且不会回显 |
+| API 对接令牌 | BEpusdt 后台生成的对接令牌，Sub2API 将其作为敏感字段保存且不会在管理界面回显 |
 | 支付币种 | `CNY`、`USD`、`EUR`、`GBP` 或 `JPY` |
 | 允许的加密货币 | 可选，例如 `USDT,USDC`；仅用于托管收银台 |
 | 固定交易类型 | 可选，例如 `usdt.trc20`；填写后直接创建固定链订单 |
