@@ -1,3 +1,90 @@
+# BEpusdt 支付接入
+
+Sub2API 与 BEpusdt 应作为两个独立服务部署。Sub2API 通过 BEpusdt HTTP API
+创建、查询和取消订单，BEpusdt 通过 Sub2API 的公开 Webhook 回传链上支付结果。
+
+## 部署关系
+
+```text
+用户浏览器 ──支付跳转──> BEpusdt 收银台
+     │                         │
+     │                         └──支付回调──> Sub2API Webhook
+     └────创建/查询订单───────> Sub2API ─────> BEpusdt API
+```
+
+两边不共享数据库、Redis 或文件目录。BEpusdt 的收款地址、RPC 和区块扫描均在
+BEpusdt 自身配置；Sub2API 只保存 API 地址和对接令牌。
+
+## BEpusdt 侧
+
+1. 按 BEpusdt 官方文档独立部署并完成初始化。
+2. 配置收款钱包、区块 RPC、汇率和订单超时。
+3. 在“系统管理 → 基本设置 → API 设置”复制“对接令牌”。
+4. 建议通过 HTTPS 域名提供服务，例如 `https://pay.example.com`。
+5. 确保 BEpusdt 能访问 Sub2API 的公开回调地址。
+
+BEpusdt 官方 Docker 快速启动示例：
+
+```bash
+docker run -d --name bepusdt --restart=unless-stopped \
+  -p 8080:8080 \
+  v03413/bepusdt:latest
+```
+
+生产环境应按官方文档补充数据持久化、HTTPS 反向代理和备份配置。
+
+## Sub2API 侧
+
+进入“管理后台 → 设置 → 支付设置”：
+
+1. 在“启用的服务商”中启用 `BEpusdt`。
+2. 新建 BEpusdt 服务商实例。
+3. 填写以下配置并启用实例：
+
+| 字段 | 说明 |
+|---|---|
+| API 基础地址 | 独立 BEpusdt 地址，如 `https://pay.example.com`，不带 API 路径 |
+| API 对接令牌 | BEpusdt 后台生成的对接令牌，Sub2API 将其作为敏感字段保存且不会在管理界面回显 |
+| 支付币种 | `CNY`、`USD`、`EUR`、`GBP` 或 `JPY` |
+| 允许的加密货币 | 可选，例如 `USDT,USDC`；仅用于托管收银台 |
+| 固定交易类型 | 可选，例如 `usdt.trc20`；填写后直接创建固定链订单 |
+| 订单超时 | 可选，至少 180 秒，建议不超过 Sub2API 的订单有效期 |
+| 异步通知地址 | 管理界面自动生成 `/api/v1/payment/webhook/bepusdt` |
+| 同步跳转地址 | 管理界面自动生成 `/payment/result` |
+
+默认不填写“固定交易类型”时，Sub2API 调用 BEpusdt 的 `create-order` 接口，
+用户会跳转到 BEpusdt 托管收银台选择币种和网络。填写固定交易类型后，改用
+`create-transaction` 接口。
+
+## 网络要求
+
+- Sub2API 后端必须能访问 BEpusdt 的 API 基础地址。
+- 用户浏览器必须能访问 BEpusdt 返回的收银台 URL。
+- BEpusdt 必须能访问 Sub2API Webhook；该地址不能要求登录或额外鉴权。
+- Webhook 使用 API 对接令牌进行 MD5 签名验证。令牌泄露后应立即在 BEpusdt
+  更新，并在没有待支付订单时同步更新 Sub2API 实例配置。
+- 两台服务器都应保持时钟同步；BEpusdt 订单匹配依赖准确时间。
+
+## 状态与恢复
+
+接入实现支持：
+
+- 创建托管收银台订单或固定网络订单；
+- 验证 BEpusdt 异步通知签名；
+- 使用 `/api/v1/pay/info` 主动查询支付状态；
+- 使用 `/api/v1/order/cancel-transaction` 取消待支付订单；
+- Sub2API 的幂等入账和订单金额复核。
+
+BEpusdt 不提供原路退款能力，因此该实例不应启用退款。退款需要管理员在线下
+核对链上交易并人工处理。
+
+## 独立 Go 模块
+
+协议客户端已作为独立模块发布在
+[`github.com/hematomaleap/bepusdt-go`](https://github.com/hematomaleap/bepusdt-go)，
+不依赖 Sub2API。Sub2API 通过正式模块版本引入它，业务适配器只负责在 BEpusdt
+DTO 与现有 `payment.Provider` 接口之间转换。
+
 # Sub2API
 
 <div align="center">
@@ -250,7 +337,7 @@ Nginx 默认会丢弃名称中含下划线的请求头（如 `session_id`），�
 #### 安装步骤
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/Wei-Shaw/sub2api/main/deploy/install.sh | sudo bash
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/agent/bepusdt/deploy/install.sh | sudo bash
 ```
 
 脚本会自动：
@@ -300,7 +387,7 @@ sudo journalctl -u sub2api -f
 sudo systemctl restart sub2api
 
 # 卸载
-curl -sSL https://raw.githubusercontent.com/Wei-Shaw/sub2api/main/deploy/install.sh | sudo bash -s -- uninstall -y
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/agent/bepusdt/deploy/install.sh | sudo bash -s -- uninstall -y
 ```
 
 ---
@@ -323,7 +410,7 @@ curl -sSL https://raw.githubusercontent.com/Wei-Shaw/sub2api/main/deploy/install
 mkdir -p sub2api-deploy && cd sub2api-deploy
 
 # 下载并运行部署准备脚本
-curl -sSL https://raw.githubusercontent.com/Wei-Shaw/sub2api/main/deploy/docker-deploy.sh | bash
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/agent/bepusdt/deploy/docker-deploy.sh | bash
 
 # 启动服务
 docker compose up -d
@@ -345,7 +432,7 @@ docker compose logs -f sub2api
 
 ```bash
 # 1. 克隆仓库
-git clone https://github.com/Wei-Shaw/sub2api.git
+git clone https://github.com/hematomaleap/sub2api.git
 cd sub2api/deploy
 
 # 2. 复制环境配置文件
@@ -487,7 +574,7 @@ rm -rf data/ postgres_data/ redis_data/
 Apple 芯片 Mac 在 macOS 26 上可使用 Apple `container` 1.1.0 或更高版本运行完整的 Sub2API、PostgreSQL 和 Redis：
 
 ```bash
-git clone https://github.com/Wei-Shaw/sub2api.git
+git clone https://github.com/hematomaleap/sub2api.git
 cd sub2api/deploy
 ./apple-container.sh init
 ./apple-container.sh up
@@ -513,7 +600,7 @@ cd sub2api/deploy
 
 ```bash
 # 1. 克隆仓库
-git clone https://github.com/Wei-Shaw/sub2api.git
+git clone https://github.com/hematomaleap/sub2api.git
 cd sub2api
 
 # 2. 安装 pnpm（如果还没有安装）

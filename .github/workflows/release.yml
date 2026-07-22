@@ -188,6 +188,7 @@ jobs:
       # Update DockerHub description
       - name: Update DockerHub description
         if: ${{ env.SIMPLE_RELEASE != 'true' && env.DOCKERHUB_USERNAME != '' }}
+        continue-on-error: true
         uses: peter-evans/dockerhub-description@v5
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -274,7 +275,9 @@ jobs:
 
   sync-version-file:
     needs: [release]
-    if: ${{ needs.release.result == 'success' }}
+    # BEpusdt builds use a prerelease suffix and must not rewrite the source
+    # VERSION file on the long-lived integration branch.
+    if: ${{ needs.release.result == 'success' && !contains(github.event.inputs.tag || github.ref_name, '-bepusdt') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout default branch

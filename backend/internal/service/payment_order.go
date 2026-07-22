@@ -305,6 +305,12 @@ func buildPaymentOrderProviderSnapshot(sel *payment.InstanceSelection, req Creat
 		}
 		snapshot["currency"] = paymentProviderConfigCurrency(providerKey, sel.Config)
 	}
+	if providerKey == payment.TypeBEpusdt {
+		if apiBase := strings.TrimSpace(sel.Config["apiBase"]); apiBase != "" {
+			snapshot["merchant_id"] = apiBase
+		}
+		snapshot["currency"] = paymentProviderConfigCurrency(providerKey, sel.Config)
+	}
 
 	if len(snapshot) == 1 {
 		return nil

@@ -3,6 +3,7 @@ module github.com/Wei-Shaw/sub2api
 go 1.26.5
 
 require (
+	github.com/hematomaleap/bepusdt-go v0.1.0
 	entgo.io/ent v0.14.5
 	github.com/DATA-DOG/go-sqlmock v1.5.2
 	github.com/alicebob/miniredis/v2 v2.38.0

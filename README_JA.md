@@ -1,3 +1,95 @@
+# BEpusdt 決済連携
+
+Sub2API と BEpusdt は、2 つの独立したサービスとしてデプロイしてください。
+Sub2API は BEpusdt HTTP API を使用して注文の作成・照会・キャンセルを行い、
+BEpusdt は Sub2API の公開 Webhook を通じてオンチェーン決済結果を通知します。
+
+## デプロイ構成
+
+```text
+ユーザーブラウザ ──決済リダイレクト──> BEpusdt 決済画面
+       │                                      │
+       │                                      └──決済コールバック──> Sub2API Webhook
+       └────注文の作成・照会────────────────> Sub2API ─────────────> BEpusdt API
+```
+
+両サービスはデータベース、Redis、ファイルディレクトリを共有しません。
+受取アドレス、RPC、ブロックスキャンはすべて BEpusdt 側で設定し、Sub2API は
+API アドレスと連携トークンのみを保存します。
+
+## BEpusdt 側の設定
+
+1. BEpusdt の公式ドキュメントに従って、独立してデプロイおよび初期化します。
+2. 受取ウォレット、ブロックチェーン RPC、為替レート、注文タイムアウトを設定します。
+3. 「システム管理 → 基本設定 → API 設定」で「連携トークン」をコピーします。
+4. `https://pay.example.com` のような HTTPS ドメインでの公開を推奨します。
+5. BEpusdt から Sub2API の公開コールバック URL にアクセスできることを確認します。
+
+BEpusdt 公式 Docker クイックスタート例：
+
+```bash
+docker run -d --name bepusdt --restart=unless-stopped \
+  -p 8080:8080 \
+  v03413/bepusdt:latest
+```
+
+本番環境では、公式ドキュメントに従ってデータの永続化、HTTPS リバース
+プロキシ、バックアップを追加してください。
+
+## Sub2API 側の設定
+
+「管理画面 → 設定 → 決済設定」を開きます：
+
+1. 「有効なプロバイダー」で `BEpusdt` を有効にします。
+2. BEpusdt プロバイダーインスタンスを新規作成します。
+3. 以下の項目を入力し、インスタンスを有効にします：
+
+| 項目 | 説明 |
+|---|---|
+| API ベース URL | 独立した BEpusdt のアドレス（例：`https://pay.example.com`）。API パスは含めません |
+| API 連携トークン | BEpusdt 管理画面で生成された連携トークン。Sub2API は機密フィールドとして扱い、管理画面には再表示しません |
+| 決済通貨 | `CNY`、`USD`、`EUR`、`GBP`、または `JPY` |
+| 許可する暗号資産 | 任意。例：`USDT,USDC`。ホスト型決済画面でのみ使用します |
+| 固定取引タイプ | 任意。例：`usdt.trc20`。設定すると指定ネットワークの注文を直接作成します |
+| 注文タイムアウト | 任意。180 秒以上で、Sub2API の注文有効期間を超えない値を推奨します |
+| 非同期通知 URL | 管理画面が `/api/v1/payment/webhook/bepusdt` を自動生成します |
+| 同期リダイレクト URL | 管理画面が `/payment/result` を自動生成します |
+
+「固定取引タイプ」を空欄にすると、Sub2API は BEpusdt の `create-order`
+エンドポイントを呼び出し、ユーザーをホスト型決済画面へリダイレクトして
+通貨とネットワークを選択させます。固定取引タイプを設定した場合は、代わりに
+`create-transaction` エンドポイントを使用します。
+
+## ネットワーク要件
+
+- Sub2API バックエンドから BEpusdt の API ベース URL にアクセスできる必要があります。
+- ユーザーのブラウザから BEpusdt が返す決済画面 URL にアクセスできる必要があります。
+- BEpusdt から Sub2API Webhook にアクセスできる必要があります。この URL ではログインや追加認証を要求しないでください。
+- Webhook は API 連携トークンを使用した MD5 署名で検証されます。トークンが漏えいした場合は、BEpusdt ですぐに更新し、未決済注文がない時点で Sub2API のインスタンス設定も更新してください。
+- 両サーバーの時刻を同期してください。BEpusdt の注文照合は正確な時刻に依存します。
+
+## ステータス処理と復旧
+
+この連携は以下をサポートします：
+
+- ホスト型決済画面の注文または固定ネットワーク取引の作成；
+- BEpusdt の非同期通知署名の検証；
+- `/api/v1/pay/info` による決済状態の能動的な照会；
+- `/api/v1/order/cancel-transaction` による未決済取引のキャンセル；
+- Sub2API による冪等な入金処理と注文金額の照合。
+
+BEpusdt は元の決済元への返金に対応していないため、このプロバイダー
+インスタンスでは返金を有効にしないでください。管理者がオンチェーン取引を
+確認し、手動で返金処理を行う必要があります。
+
+## 独立 Go モジュール
+
+プロトコルクライアントは独立したモジュール
+[`github.com/hematomaleap/bepusdt-go`](https://github.com/hematomaleap/bepusdt-go)
+として公開されており、Sub2API には依存しません。Sub2API は正式にリリース
+されたモジュールバージョンを取り込み、ビジネスアダプターは BEpusdt DTO と
+既存の `payment.Provider` インターフェース間の変換のみを担当します。
+
 # Sub2API
 
 <div align="center">
@@ -245,7 +337,7 @@ GitHub Releases からビルド済みバイナリをダウンロードするワ�
 #### インストール手順
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/Wei-Shaw/sub2api/main/deploy/install.sh | sudo bash
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/agent/bepusdt/deploy/install.sh | sudo bash
 ```
 
 スクリプトは以下を実行します:
@@ -295,7 +387,7 @@ sudo journalctl -u sub2api -f
 sudo systemctl restart sub2api
 
 # アンインストール
-curl -sSL https://raw.githubusercontent.com/Wei-Shaw/sub2api/main/deploy/install.sh | sudo bash -s -- uninstall -y
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/agent/bepusdt/deploy/install.sh | sudo bash -s -- uninstall -y
 ```
 
 ---
@@ -318,7 +410,7 @@ PostgreSQL と Redis のコンテナを含む Docker Compose でデプロイし�
 mkdir -p sub2api-deploy && cd sub2api-deploy
 
 # デプロイ準備スクリプトをダウンロードして実行
-curl -sSL https://raw.githubusercontent.com/Wei-Shaw/sub2api/main/deploy/docker-deploy.sh | bash
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/agent/bepusdt/deploy/docker-deploy.sh | bash
 
 # サービスを起動
 docker compose up -d
@@ -340,7 +432,7 @@ docker compose logs -f sub2api
 
 ```bash
 # 1. リポジトリをクローン
-git clone https://github.com/Wei-Shaw/sub2api.git
+git clone https://github.com/hematomaleap/sub2api.git
 cd sub2api/deploy
 
 # 2. 環境設定ファイルをコピー
@@ -470,7 +562,7 @@ rm -rf data/ postgres_data/ redis_data/
 Apple シリコン搭載 Mac と macOS 26 では、Apple `container` 1.1.0 以降を使用して Sub2API、PostgreSQL、Redis の完全なスタックを実行できます:
 
 ```bash
-git clone https://github.com/Wei-Shaw/sub2api.git
+git clone https://github.com/hematomaleap/sub2api.git
 cd sub2api/deploy
 ./apple-container.sh init
 ./apple-container.sh up
@@ -496,7 +588,7 @@ cd sub2api/deploy
 
 ```bash
 # 1. リポジトリをクローン
-git clone https://github.com/Wei-Shaw/sub2api.git
+git clone https://github.com/hematomaleap/sub2api.git
 cd sub2api
 
 # 2. pnpm をインストール（未インストールの場合）
