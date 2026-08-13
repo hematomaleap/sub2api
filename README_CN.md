@@ -28,10 +28,33 @@ BEpusdt 官方 Docker 快速启动示例：
 ```bash
 docker run -d --name bepusdt --restart=unless-stopped \
   -p 8080:8080 \
+  -v /opt/bepusdt:/var/lib/bepusdt \
   v03413/bepusdt:latest
 ```
 
-生产环境应按官方文档补充数据持久化、HTTPS 反向代理和备份配置。
+本仓库的 Docker Compose 已把 BEpusdt 作为独立容器一并启动，默认对外端口为
+`8081`，避免与 Sub2API 的 `8080` 冲突。使用同一 Compose 时，Sub2API 中的
+API 基础地址可填写 `http://bepusdt:8080`。同时必须在 BEpusdt 后台把“应用 URI”
+设置为用户浏览器能够访问的地址，例如 `https://pay.example.com` 或
+`http://服务器IP:8081`，否则返回的收银台链接可能包含容器内部主机名。
+
+生产环境应按官方文档配置 HTTPS 反向代理和备份，并通过 `BEPUSDT_IMAGE` 固定
+经过验证的镜像版本，而不是长期使用 `latest`。
+
+## 从官方 Sub2API 切换到本版本
+
+切换前先备份 Sub2API 数据库、配置文件和数据卷。切换只需要替换程序或容器镜像，
+不需要重新初始化数据库：
+
+- Docker Compose 用户：将 `sub2api` 服务的镜像改为
+  `hematomaleap/sub2api:latest`，然后执行
+  `docker compose pull sub2api` 和 `docker compose up -d --no-deps sub2api`。
+- `docker run` 用户：保留原来的环境变量、网络和数据卷，用
+  `hematomaleap/sub2api:latest` 重建 Sub2API 容器。
+- 二进制或 systemd 用户：运行本仓库 `bepusdt` 分支的安装脚本并选择 `upgrade`。
+
+官方版本内置的后台更新按钮仍会查询 `Wei-Shaw/sub2api`，因此不能靠该按钮完成
+第一次切换。切换到本版本后，后台更新会查询 `hematomaleap/sub2api` 的 Release。
 
 ## Sub2API 侧
 
@@ -321,7 +344,7 @@ Nginx 默认会丢弃名称中含下划线的请求头（如 `session_id`），�
 #### 安装步骤
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/agent/bepusdt/deploy/install.sh | sudo bash
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy/install.sh | sudo bash
 ```
 
 脚本会自动：
@@ -371,7 +394,7 @@ sudo journalctl -u sub2api -f
 sudo systemctl restart sub2api
 
 # 卸载
-curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/agent/bepusdt/deploy/install.sh | sudo bash -s -- uninstall -y
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy/install.sh | sudo bash -s -- uninstall -y
 ```
 
 ---
@@ -394,7 +417,7 @@ curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/agen
 mkdir -p sub2api-deploy && cd sub2api-deploy
 
 # 下载并运行部署准备脚本
-curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/agent/bepusdt/deploy/docker-deploy.sh | bash
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy/docker-deploy.sh | bash
 
 # 启动服务
 docker compose up -d

@@ -30,6 +30,14 @@ services:
       - db
       - redis
 
+  bepusdt:
+    image: v03413/bepusdt:latest
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    volumes:
+      - bepusdt_data:/var/lib/bepusdt
+
   db:
     image: postgres:15-alpine
     environment:
@@ -47,7 +55,12 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  bepusdt_data:
 ```
+
+When both containers share this Compose network, use `http://bepusdt:8080` as
+the BEpusdt API base URL in Sub2API. Configure BEpusdt's public “API app URI”
+separately so browsers receive a reachable checkout URL.
 
 ## Environment Variables
 

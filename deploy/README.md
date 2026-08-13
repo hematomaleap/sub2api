@@ -56,10 +56,10 @@ Use the automated preparation script for the easiest setup:
 
 ```bash
 # Download and run the preparation script
-curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/agent/bepusdt/deploy/docker-deploy.sh | bash
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy/docker-deploy.sh | bash
 
 # Or download first, then run
-curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/agent/bepusdt/deploy/docker-deploy.sh -o docker-deploy.sh
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy/docker-deploy.sh -o docker-deploy.sh
 chmod +x docker-deploy.sh
 ./docker-deploy.sh
 ```
@@ -68,22 +68,24 @@ chmod +x docker-deploy.sh
 - Downloads `docker-compose.local.yml` and `.env.example`
 - Automatically generates secure secrets (JWT_SECRET, TOTP_ENCRYPTION_KEY, POSTGRES_PASSWORD)
 - Creates `.env` file with generated secrets
-- Creates necessary data directories (data/, postgres_data/, redis_data/)
+- Creates necessary data directories (data/, postgres_data/, redis_data/, bepusdt_data/)
+- Starts Sub2API and BEpusdt as independent containers when you run Compose
 - **Displays generated credentials** (POSTGRES_PASSWORD, JWT_SECRET, etc.)
 
 **After running the script:**
 ```bash
-# Start services
-docker compose -f docker-compose.local.yml up -d
+# Start services (the preparation script saves the local-directory Compose file as docker-compose.yml)
+docker compose up -d
 
 # View logs
-docker compose -f docker-compose.local.yml logs -f sub2api
+docker compose logs -f sub2api
 
 # If admin password was auto-generated, find it in logs:
-docker compose -f docker-compose.local.yml logs sub2api | grep "admin password"
+docker compose logs sub2api | grep "admin password"
 
 # Access Web UI
-# http://localhost:8080
+# Sub2API: http://localhost:8080
+# BEpusdt: http://localhost:8081
 ```
 
 ### Method 2: Manual Deployment
@@ -93,7 +95,9 @@ If you prefer manual control:
 ```bash
 # Clone repository
 git clone https://github.com/hematomaleap/sub2api.git
-cd sub2api/deploy
+cd sub2api
+git switch bepusdt
+cd deploy
 
 # Configure environment
 cp .env.example .env
@@ -107,7 +111,7 @@ echo "JWT_SECRET=${JWT_SECRET}" >> .env
 echo "TOTP_ENCRYPTION_KEY=${TOTP_ENCRYPTION_KEY}" >> .env
 
 # Create data directories
-mkdir -p data postgres_data redis_data
+mkdir -p data postgres_data redis_data bepusdt_data
 
 # Start all services using local directory version
 docker compose -f docker-compose.local.yml up -d
@@ -123,7 +127,7 @@ docker compose -f docker-compose.local.yml logs -f sub2api
 
 | Version | Data Storage | Migration | Best For |
 |---------|-------------|-----------|----------|
-| **docker-compose.local.yml** | Local directories (./data, ./postgres_data, ./redis_data) | ✅ Easy (tar entire directory) | Production, need frequent backups/migration |
+| **docker-compose.local.yml** | Local directories (./data, ./postgres_data, ./redis_data, ./bepusdt_data) | ✅ Easy (tar entire directory) | Production, need frequent backups/migration |
 | **docker-compose.yml** | Named volumes (/var/lib/docker/volumes/) | ⚠️ Requires docker commands | Simple setup, don't need migration |
 
 **Recommendation:** Use `docker-compose.local.yml` (deployed by `docker-deploy.sh`) for easier data management and migration.
@@ -376,7 +380,7 @@ For production servers using systemd.
 ### One-Line Installation
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/agent/bepusdt/deploy/install.sh | sudo bash
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy/install.sh | sudo bash
 ```
 
 ### Manual Installation

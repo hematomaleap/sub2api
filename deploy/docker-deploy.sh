@@ -21,7 +21,7 @@ BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
 # GitHub raw content base URL
-GITHUB_RAW_URL="https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/agent/bepusdt/deploy"
+GITHUB_RAW_URL="https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy"
 
 # Print colored message
 print_info() {
@@ -123,7 +123,7 @@ main() {
 
     # Create data directories
     print_info "Creating data directories..."
-    mkdir -p data postgres_data redis_data
+    mkdir -p data postgres_data redis_data bepusdt_data
     print_success "Created data directories"
 
     # Set secure permissions for .env file (readable/writable only by owner)
@@ -150,6 +150,7 @@ main() {
     echo "  data/                     - Application data (will be created on first run)"
     echo "  postgres_data/            - PostgreSQL data"
     echo "  redis_data/               - Redis data"
+    echo "  bepusdt_data/              - BEpusdt data"
     echo ""
     echo "Next steps:"
     echo "  1. (Optional) Edit .env to customize configuration"
@@ -158,9 +159,11 @@ main() {
     echo ""
     echo "  3. View logs:"
     echo "     docker-compose logs -f sub2api"
+    echo "     docker-compose logs -f bepusdt"
     echo ""
     echo "  4. Access Web UI:"
-    echo "     http://localhost:8080"
+    echo "     Sub2API: http://localhost:8080"
+    echo "     BEpusdt: http://localhost:8081"
     echo ""
     print_info "If admin password is not set in .env, it will be auto-generated."
     print_info "Check logs for the generated admin password on first startup."

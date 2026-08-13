@@ -30,11 +30,29 @@ Official BEpusdt Docker quick-start example:
 ```bash
 docker run -d --name bepusdt --restart=unless-stopped \
   -p 8080:8080 \
+  -v /opt/bepusdt:/var/lib/bepusdt \
   v03413/bepusdt:latest
 ```
 
-For production, follow the official documentation to add persistent storage,
-an HTTPS reverse proxy, and backups.
+The Docker Compose files in this repository start BEpusdt as an independent
+container on host port `8081`, avoiding Sub2API's default port `8080`. When both
+services use the same Compose network, set the Sub2API API base URL to
+`http://bepusdt:8080`. In BEpusdt, set “API app URI” to the public checkout URL,
+such as `https://pay.example.com` or `http://server-ip:8081`; otherwise checkout
+links may contain the internal container hostname.
+
+For production, configure an HTTPS reverse proxy and backups, and pin a tested
+BEpusdt image through `BEPUSDT_IMAGE` instead of relying on `latest` indefinitely.
+
+## Switching from upstream Sub2API
+
+Back up the Sub2API database, configuration, and data volumes first. Docker
+Compose users can change the `sub2api` image to `hematomaleap/sub2api:latest`,
+then run `docker compose pull sub2api` followed by
+`docker compose up -d --no-deps sub2api`. Preserve all existing environment,
+network, and volume settings. Upstream builds cannot make the first switch via
+the admin update button because they still query `Wei-Shaw/sub2api`; after the
+switch, this build queries releases from `hematomaleap/sub2api`.
 
 ## Sub2API Configuration
 
@@ -324,7 +342,7 @@ One-click installation script that downloads pre-built binaries from GitHub Rele
 #### Installation Steps
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/agent/bepusdt/deploy/install.sh | sudo bash
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy/install.sh | sudo bash
 ```
 
 The script will:
@@ -374,7 +392,7 @@ sudo journalctl -u sub2api -f
 sudo systemctl restart sub2api
 
 # Uninstall
-curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/agent/bepusdt/deploy/install.sh | sudo bash -s -- uninstall -y
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy/install.sh | sudo bash -s -- uninstall -y
 ```
 
 ---
@@ -397,7 +415,7 @@ Use the automated deployment script for easy setup:
 mkdir -p sub2api-deploy && cd sub2api-deploy
 
 # Download and run deployment preparation script
-curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/agent/bepusdt/deploy/docker-deploy.sh | bash
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy/docker-deploy.sh | bash
 
 # Start services
 docker compose up -d

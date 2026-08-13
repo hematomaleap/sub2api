@@ -193,6 +193,29 @@ services:
       start_period: 30s
 
   # ===========================================================================
+  # BEpusdt Payment Gateway
+  # ===========================================================================
+  # Sub2API API base URL (when both services use this Compose network):
+  #   http://bepusdt:8080
+  # Set BEpusdt's "API app URI" to its public checkout URL (port 8081 by default).
+  bepusdt:
+    image: ${BEPUSDT_IMAGE:-v03413/bepusdt:latest}
+    container_name: sub2api-bepusdt
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${BEPUSDT_BIND_HOST:-0.0.0.0}:${BEPUSDT_PORT:-8081}:8080"
+    volumes:
+      - ./bepusdt_data:/var/lib/bepusdt:Z
+    environment:
+      - LISTEN=:8080
+      - SQLITE=/var/lib/bepusdt/sqlite.db
+      - TZ=${TZ:-Asia/Shanghai}
+    networks:
+      - sub2api-network
+
+  # ===========================================================================
   # PostgreSQL Database
   # ===========================================================================
   postgres:

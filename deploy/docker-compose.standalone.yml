@@ -132,6 +132,25 @@ services:
       retries: 3
       start_period: 30s
 
+  # BEpusdt remains an independent service and data store. Sub2API can reach it
+  # at http://bepusdt:8080 on the default Compose network.
+  bepusdt:
+    image: ${BEPUSDT_IMAGE:-v03413/bepusdt:latest}
+    container_name: sub2api-bepusdt
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${BEPUSDT_BIND_HOST:-0.0.0.0}:${BEPUSDT_PORT:-8081}:8080"
+    volumes:
+      - bepusdt_data:/var/lib/bepusdt
+    environment:
+      - LISTEN=:8080
+      - SQLITE=/var/lib/bepusdt/sqlite.db
+      - TZ=${TZ:-Asia/Shanghai}
+
 volumes:
   sub2api_data:
+    driver: local
+  bepusdt_data:
     driver: local
