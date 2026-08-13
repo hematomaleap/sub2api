@@ -1,3 +1,202 @@
+# Sub2API BEpusdt Edition
+
+English | [中文](README_CN.md) | [日本語](README_JA.md)
+
+This branch adds BEpusdt payment support to the upstream
+[`Wei-Shaw/sub2api`](https://github.com/Wei-Shaw/sub2api) project. The maintained
+branch is `bepusdt`; releases, in-app updates, and Docker images are provided by
+[`hematomaleap/sub2api`](https://github.com/hematomaleap/sub2api).
+
+## Quick Installation
+
+### Docker Compose (recommended)
+
+Docker 20.10+ and Docker Compose v2 are required. These commands start Sub2API,
+PostgreSQL, Redis, and BEpusdt as separate containers:
+
+```bash
+mkdir -p sub2api-deploy
+cd sub2api-deploy
+
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy/docker-deploy.sh | bash
+docker compose up -d
+docker compose ps
+```
+
+Default endpoints and data locations:
+
+| Service | Endpoint | Data location |
+|---|---|---|
+| Sub2API | `http://SERVER_IP:8080` | `./data` |
+| BEpusdt | `http://SERVER_IP:8081` | `./bepusdt_data` |
+| PostgreSQL | Compose network only | `./postgres_data` |
+| Redis | Compose network only | `./redis_data` |
+
+After the first start:
+
+1. Open BEpusdt and configure its wallet, RPC, exchange rate, and order timeout.
+2. Set BEpusdt's “API app URI” to a public address that users can open, such as
+   `https://pay.example.com` or `http://SERVER_IP:8081`.
+3. Copy the BEpusdt API integration token.
+4. Open “Settings → Payment Settings” in Sub2API and enable `BEpusdt`.
+5. When both services use this Compose stack, enter `http://bepusdt:8080` as the
+   API base URL and provide the integration token.
+
+View logs with:
+
+```bash
+docker compose logs -f sub2api
+docker compose logs -f bepusdt
+```
+
+### systemd / binary installation
+
+This installer installs only Sub2API. It does not install PostgreSQL, Redis, or
+BEpusdt. Prepare PostgreSQL 15+ and Redis 7+, and deploy BEpusdt separately.
+
+```bash
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy/install.sh -o /tmp/sub2api-install.sh
+sudo bash /tmp/sub2api-install.sh install
+```
+
+If BEpusdt and a systemd installation of Sub2API share one server, run BEpusdt
+on a separate host port:
+
+```bash
+sudo mkdir -p /opt/bepusdt
+sudo docker run -d --name bepusdt --restart=unless-stopped \
+  -p 8081:8080 \
+  -v /opt/bepusdt:/var/lib/bepusdt \
+  v03413/bepusdt:latest
+```
+
+Use `http://127.0.0.1:8081` as the API base URL in Sub2API. BEpusdt's “API app
+URI” must still be a public domain or server address that users can reach.
+
+## Migrating from upstream Sub2API
+
+The first migration cannot be performed with the upstream admin console's
+in-app update button because it still queries `Wei-Shaw/sub2api`. After the
+migration, in-app updates query `hematomaleap/sub2api` instead.
+
+Before migrating:
+
+- Select a BEpusdt build whose upstream base is not older than the version you
+  currently run. For example, migrate upstream `0.1.176` only to
+  `0.1.176-bepusdt.x` or newer, not to `0.1.173-bepusdt.x`.
+- Back up the database, `.env`, configuration files, and data volumes.
+- Record the current image, container arguments, and reverse-proxy settings.
+- Database migrations are generally forward-only; rolling back the application
+  may also require restoring the database backup.
+
+### Docker Compose installations
+
+Do not overwrite an existing deployment with this repository's new Compose
+file. Preserve the current environment, database, Redis, networks, and volumes;
+change only the `sub2api` image.
+
+1. Enter the existing deployment directory and create backups:
+
+```bash
+cd /path/to/your/sub2api/deployment
+
+cp docker-compose.yml docker-compose.yml.before-bepusdt
+cp .env .env.before-bepusdt
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' \
+  > sub2api-before-bepusdt.sql
+docker compose ps
+```
+
+If PostgreSQL is external to this Compose project, use the existing database
+backup procedure instead.
+
+2. Change only the application image:
+
+```yaml
+services:
+  sub2api:
+    image: hematomaleap/sub2api:latest
+```
+
+For production, select a fixed tag from Releases, for example
+`hematomaleap/sub2api:0.1.176-bepusdt.1`, and use `latest` only after validation.
+
+3. Replace only the Sub2API container:
+
+```bash
+docker compose pull sub2api
+docker compose up -d --no-deps sub2api
+docker compose ps
+docker compose logs --tail=100 sub2api
+```
+
+4. Verify the health endpoint, adjusting the port to match your deployment:
+
+```bash
+curl -f http://127.0.0.1:8080/health
+```
+
+5. To add BEpusdt to the existing Compose project, add it as an independent
+service:
+
+```yaml
+services:
+  bepusdt:
+    image: v03413/bepusdt:latest
+    container_name: sub2api-bepusdt
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./bepusdt_data:/var/lib/bepusdt
+```
+
+Then start it:
+
+```bash
+mkdir -p bepusdt_data
+docker compose up -d bepusdt
+```
+
+On the shared Compose network, use `http://bepusdt:8080` as the API base URL.
+
+6. To restore the previous image configuration:
+
+```bash
+cp docker-compose.yml.before-bepusdt docker-compose.yml
+docker compose pull sub2api
+docker compose up -d --no-deps sub2api
+```
+
+If the new version applied an incompatible database migration, restore the
+pre-migration database backup as well.
+
+### docker run installations
+
+First run `docker inspect sub2api > sub2api-before-bepusdt-inspect.json` and back
+up the database and mounted directories. Pull `hematomaleap/sub2api:latest`, then
+recreate the container with exactly the same environment, network, ports, and
+volume mounts, changing only the image. Keep the old container under a different
+name until the replacement passes its health check; never delete it before its
+original startup arguments have been recorded.
+
+### systemd / binary installations
+
+If the existing binary is located at `/opt/sub2api/sub2api`, run:
+
+```bash
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy/install.sh -o /tmp/sub2api-bepusdt-install.sh
+sudo bash /tmp/sub2api-bepusdt-install.sh upgrade
+sudo systemctl status sub2api
+sudo journalctl -u sub2api -n 100 --no-pager
+```
+
+The installer briefly stops the service, saves the old binary as
+`/opt/sub2api/sub2api.backup`, downloads the latest release from this repository,
+and starts the service again. It does not change PostgreSQL, Redis, or BEpusdt.
+
+---
+
 # BEpusdt Payment Integration
 
 Sub2API and BEpusdt should be deployed as two independent services. Sub2API uses
@@ -43,16 +242,6 @@ links may contain the internal container hostname.
 
 For production, configure an HTTPS reverse proxy and backups, and pin a tested
 BEpusdt image through `BEPUSDT_IMAGE` instead of relying on `latest` indefinitely.
-
-## Switching from upstream Sub2API
-
-Back up the Sub2API database, configuration, and data volumes first. Docker
-Compose users can change the `sub2api` image to `hematomaleap/sub2api:latest`,
-then run `docker compose pull sub2api` followed by
-`docker compose up -d --no-deps sub2api`. Preserve all existing environment,
-network, and volume settings. Upstream builds cannot make the first switch via
-the admin update button because they still query `Wei-Shaw/sub2api`; after the
-switch, this build queries releases from `hematomaleap/sub2api`.
 
 ## Sub2API Configuration
 

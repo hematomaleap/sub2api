@@ -1,3 +1,191 @@
+# Sub2API BEpusdt 版
+
+[English](README.md) | 中文 | [日本語](README_JA.md)
+
+本分支在官方 [`Wei-Shaw/sub2api`](https://github.com/Wei-Shaw/sub2api) 基础上增加
+BEpusdt 支付支持。正式维护分支为 `bepusdt`，Release、后台更新和 Docker 镜像均由
+[`hematomaleap/sub2api`](https://github.com/hematomaleap/sub2api) 提供。
+
+## 快速安装
+
+### Docker Compose（推荐）
+
+要求 Docker 20.10+ 和 Docker Compose v2。以下命令会同时启动 Sub2API、
+PostgreSQL、Redis 和独立的 BEpusdt 容器：
+
+```bash
+mkdir -p sub2api-deploy
+cd sub2api-deploy
+
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy/docker-deploy.sh | bash
+docker compose up -d
+docker compose ps
+```
+
+默认访问地址：
+
+| 服务 | 地址 | 数据目录 |
+|---|---|---|
+| Sub2API | `http://服务器IP:8080` | `./data` |
+| BEpusdt | `http://服务器IP:8081` | `./bepusdt_data` |
+| PostgreSQL | 仅 Compose 内部访问 | `./postgres_data` |
+| Redis | 仅 Compose 内部访问 | `./redis_data` |
+
+首次启动后：
+
+1. 打开 BEpusdt，完成初始化并配置钱包、RPC、汇率和订单超时。
+2. 在 BEpusdt 后台将“应用 URI”设置成用户可以访问的公开地址，例如
+   `https://pay.example.com` 或 `http://服务器IP:8081`。
+3. 复制 BEpusdt 的 API 对接令牌。
+4. 打开 Sub2API 管理后台，在“设置 → 支付设置”中启用 `BEpusdt`。
+5. 同一 Compose 内的 API 基础地址填写 `http://bepusdt:8080`，然后填写对接令牌。
+
+查看日志：
+
+```bash
+docker compose logs -f sub2api
+docker compose logs -f bepusdt
+```
+
+### systemd / 二进制安装
+
+该脚本只安装 Sub2API，不安装 PostgreSQL、Redis 或 BEpusdt。请先准备 PostgreSQL
+15+、Redis 7+，并单独部署 BEpusdt。
+
+```bash
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy/install.sh -o /tmp/sub2api-install.sh
+sudo bash /tmp/sub2api-install.sh install
+```
+
+如果 BEpusdt 与 systemd 版 Sub2API 在同一服务器，可使用独立端口启动：
+
+```bash
+sudo mkdir -p /opt/bepusdt
+sudo docker run -d --name bepusdt --restart=unless-stopped \
+  -p 8081:8080 \
+  -v /opt/bepusdt:/var/lib/bepusdt \
+  v03413/bepusdt:latest
+```
+
+此时 Sub2API 中的 BEpusdt API 基础地址可填写 `http://127.0.0.1:8081`，但
+BEpusdt 的“应用 URI”仍须填写用户能够访问的公网域名或服务器地址。
+
+## 从官方 Sub2API 切换到本版本
+
+第一次切换不能使用官方版后台的“手动更新”按钮，因为官方版仍然查询
+`Wei-Shaw/sub2api`。切换成功后，后台更新才会改为查询
+`hematomaleap/sub2api`。
+
+切换前请确认：
+
+- 要安装的 BEpusdt 版基础版本不低于当前官方版。例如当前运行官方 `0.1.176`，
+  应选择 `0.1.176-bepusdt.x` 或更高版本，不能降级到 `0.1.173-bepusdt.x`。
+- 已备份数据库、`.env`、配置文件和数据卷。
+- 已记录当前镜像、容器启动参数和反向代理配置。
+- 数据库迁移通常只向前兼容；切回旧版本时可能必须同时恢复数据库备份。
+
+### Docker Compose 用户
+
+不要用本仓库的新 Compose 文件覆盖现有部署。保留原来的环境变量、数据库、Redis、
+网络和数据卷，只替换 `sub2api` 服务的镜像。
+
+1. 进入现有部署目录并备份：
+
+```bash
+cd /你的/Sub2API/部署目录
+
+cp docker-compose.yml docker-compose.yml.before-bepusdt
+cp .env .env.before-bepusdt
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' \
+  > sub2api-before-bepusdt.sql
+docker compose ps
+```
+
+如果 PostgreSQL 不在当前 Compose 中，请使用现有数据库备份方式完成备份。
+
+2. 只修改 `sub2api` 服务的镜像：
+
+```yaml
+services:
+  sub2api:
+    image: hematomaleap/sub2api:latest
+```
+
+生产环境建议从 Releases 页面选择固定版本，例如
+`hematomaleap/sub2api:0.1.176-bepusdt.1`，验证后再决定是否使用 `latest`。
+
+3. 只更新 Sub2API 容器：
+
+```bash
+docker compose pull sub2api
+docker compose up -d --no-deps sub2api
+docker compose ps
+docker compose logs --tail=100 sub2api
+```
+
+4. 检查健康接口，端口按你的实际部署修改：
+
+```bash
+curl -f http://127.0.0.1:8080/health
+```
+
+5. 如需在现有 Compose 中增加 BEpusdt，可添加独立服务：
+
+```yaml
+services:
+  bepusdt:
+    image: v03413/bepusdt:latest
+    container_name: sub2api-bepusdt
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./bepusdt_data:/var/lib/bepusdt
+```
+
+然后启动：
+
+```bash
+mkdir -p bepusdt_data
+docker compose up -d bepusdt
+```
+
+同一 Compose 网络内，Sub2API 的 API 基础地址填写 `http://bepusdt:8080`。
+
+6. 如需回滚容器镜像：
+
+```bash
+cp docker-compose.yml.before-bepusdt docker-compose.yml
+docker compose pull sub2api
+docker compose up -d --no-deps sub2api
+```
+
+如果新版本已经执行了不兼容的数据库迁移，还需要恢复切换前的数据库备份。
+
+### docker run 用户
+
+先执行 `docker inspect sub2api > sub2api-before-bepusdt-inspect.json` 保存当前配置，
+并备份数据库和挂载目录。然后拉取 `hematomaleap/sub2api:latest`，使用与原容器
+完全相同的环境变量、网络、端口和卷挂载重新创建容器，只替换镜像名称。建议先将
+原容器重命名保留，确认新容器健康后再删除；不要在没有记录原启动参数时直接删除
+原容器。
+
+### systemd / 二进制用户
+
+确认现有程序位于 `/opt/sub2api/sub2api` 后执行：
+
+```bash
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy/install.sh -o /tmp/sub2api-bepusdt-install.sh
+sudo bash /tmp/sub2api-bepusdt-install.sh upgrade
+sudo systemctl status sub2api
+sudo journalctl -u sub2api -n 100 --no-pager
+```
+
+脚本会短暂停止服务、将旧二进制备份为 `/opt/sub2api/sub2api.backup`，下载本仓库
+最新 Release 后重新启动。它不会修改 PostgreSQL、Redis 或 BEpusdt 的部署。
+
+---
+
 # BEpusdt 支付接入
 
 Sub2API 与 BEpusdt 应作为两个独立服务部署。Sub2API 通过 BEpusdt HTTP API
@@ -40,21 +228,6 @@ API 基础地址可填写 `http://bepusdt:8080`。同时必须在 BEpusdt 后台
 
 生产环境应按官方文档配置 HTTPS 反向代理和备份，并通过 `BEPUSDT_IMAGE` 固定
 经过验证的镜像版本，而不是长期使用 `latest`。
-
-## 从官方 Sub2API 切换到本版本
-
-切换前先备份 Sub2API 数据库、配置文件和数据卷。切换只需要替换程序或容器镜像，
-不需要重新初始化数据库：
-
-- Docker Compose 用户：将 `sub2api` 服务的镜像改为
-  `hematomaleap/sub2api:latest`，然后执行
-  `docker compose pull sub2api` 和 `docker compose up -d --no-deps sub2api`。
-- `docker run` 用户：保留原来的环境变量、网络和数据卷，用
-  `hematomaleap/sub2api:latest` 重建 Sub2API 容器。
-- 二进制或 systemd 用户：运行本仓库 `bepusdt` 分支的安装脚本并选择 `upgrade`。
-
-官方版本内置的后台更新按钮仍会查询 `Wei-Shaw/sub2api`，因此不能靠该按钮完成
-第一次切换。切换到本版本后，后台更新会查询 `hematomaleap/sub2api` 的 Release。
 
 ## Sub2API 侧
 

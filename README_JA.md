@@ -1,3 +1,204 @@
+# Sub2API BEpusdt エディション
+
+[English](README.md) | [中文](README_CN.md) | 日本語
+
+このブランチは公式 [`Wei-Shaw/sub2api`](https://github.com/Wei-Shaw/sub2api)
+に BEpusdt 決済機能を追加したものです。正式な保守ブランチは `bepusdt` で、
+Release、管理画面からの更新、Docker イメージは
+[`hematomaleap/sub2api`](https://github.com/hematomaleap/sub2api) から提供されます。
+
+## クイックインストール
+
+### Docker Compose（推奨）
+
+Docker 20.10+ と Docker Compose v2 が必要です。次のコマンドは Sub2API、
+PostgreSQL、Redis、BEpusdt をそれぞれ独立したコンテナとして起動します：
+
+```bash
+mkdir -p sub2api-deploy
+cd sub2api-deploy
+
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy/docker-deploy.sh | bash
+docker compose up -d
+docker compose ps
+```
+
+既定のアクセス先とデータ保存先：
+
+| サービス | アクセス先 | データ保存先 |
+|---|---|---|
+| Sub2API | `http://SERVER_IP:8080` | `./data` |
+| BEpusdt | `http://SERVER_IP:8081` | `./bepusdt_data` |
+| PostgreSQL | Compose ネットワーク内のみ | `./postgres_data` |
+| Redis | Compose ネットワーク内のみ | `./redis_data` |
+
+初回起動後：
+
+1. BEpusdt を開き、ウォレット、RPC、為替レート、注文タイムアウトを設定します。
+2. BEpusdt の「アプリ URI」を、ユーザーがアクセスできる公開 URL
+   （例：`https://pay.example.com` または `http://SERVER_IP:8081`）に設定します。
+3. BEpusdt の API 連携トークンをコピーします。
+4. Sub2API の「設定 → 決済設定」で `BEpusdt` を有効にします。
+5. 同じ Compose を使う場合、API ベース URL に `http://bepusdt:8080` を指定し、
+   連携トークンを入力します。
+
+ログの確認：
+
+```bash
+docker compose logs -f sub2api
+docker compose logs -f bepusdt
+```
+
+### systemd / バイナリインストール
+
+このスクリプトがインストールするのは Sub2API のみです。PostgreSQL、Redis、
+BEpusdt はインストールされません。PostgreSQL 15+ と Redis 7+ を用意し、
+BEpusdt は別途デプロイしてください。
+
+```bash
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy/install.sh -o /tmp/sub2api-install.sh
+sudo bash /tmp/sub2api-install.sh install
+```
+
+systemd 版 Sub2API と BEpusdt を同じサーバーで動かす場合、BEpusdt は別の
+ホストポートで起動します：
+
+```bash
+sudo mkdir -p /opt/bepusdt
+sudo docker run -d --name bepusdt --restart=unless-stopped \
+  -p 8081:8080 \
+  -v /opt/bepusdt:/var/lib/bepusdt \
+  v03413/bepusdt:latest
+```
+
+Sub2API の API ベース URL には `http://127.0.0.1:8081` を指定できます。
+BEpusdt の「アプリ URI」には、ユーザーが到達できる公開ドメインまたは
+サーバーアドレスを設定してください。
+
+## 公式 Sub2API から本版への移行
+
+公式版の管理画面にある更新ボタンは `Wei-Shaw/sub2api` を参照するため、最初の
+切り替えには使用できません。本版へ移行した後は `hematomaleap/sub2api` の
+Release が参照されます。
+
+移行前の確認事項：
+
+- 現在の公式版以上をベースにした BEpusdt 版を選択してください。たとえば公式
+  `0.1.176` からは `0.1.176-bepusdt.x` 以上へ移行し、
+  `0.1.173-bepusdt.x` へダウングレードしないでください。
+- データベース、`.env`、設定ファイル、データボリュームをバックアップします。
+- 現在のイメージ、コンテナ起動引数、リバースプロキシ設定を記録します。
+- データベース移行は通常前方互換のみです。旧版へ戻す場合、データベースの復元も
+  必要になることがあります。
+
+### Docker Compose の場合
+
+既存環境を本リポジトリの新しい Compose ファイルで上書きしないでください。
+既存の環境変数、データベース、Redis、ネットワーク、ボリュームを維持し、
+`sub2api` サービスのイメージだけを変更します。
+
+1. 既存のデプロイディレクトリでバックアップを作成します：
+
+```bash
+cd /path/to/your/sub2api/deployment
+
+cp docker-compose.yml docker-compose.yml.before-bepusdt
+cp .env .env.before-bepusdt
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' \
+  > sub2api-before-bepusdt.sql
+docker compose ps
+```
+
+PostgreSQL が Compose の外部にある場合は、既存のデータベースバックアップ手順を
+使用してください。
+
+2. アプリケーションイメージだけを変更します：
+
+```yaml
+services:
+  sub2api:
+    image: hematomaleap/sub2api:latest
+```
+
+本番環境では Releases から固定タグ（例：
+`hematomaleap/sub2api:0.1.176-bepusdt.1`）を選び、検証後に `latest` の利用を
+判断してください。
+
+3. Sub2API コンテナだけを更新します：
+
+```bash
+docker compose pull sub2api
+docker compose up -d --no-deps sub2api
+docker compose ps
+docker compose logs --tail=100 sub2api
+```
+
+4. 実際のポートに合わせてヘルスチェックを確認します：
+
+```bash
+curl -f http://127.0.0.1:8080/health
+```
+
+5. 既存 Compose に BEpusdt を追加する場合は、独立したサービスとして追加します：
+
+```yaml
+services:
+  bepusdt:
+    image: v03413/bepusdt:latest
+    container_name: sub2api-bepusdt
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./bepusdt_data:/var/lib/bepusdt
+```
+
+起動します：
+
+```bash
+mkdir -p bepusdt_data
+docker compose up -d bepusdt
+```
+
+同じ Compose ネットワークでは API ベース URL に `http://bepusdt:8080` を
+指定します。
+
+6. 以前のイメージ設定へ戻す場合：
+
+```bash
+cp docker-compose.yml.before-bepusdt docker-compose.yml
+docker compose pull sub2api
+docker compose up -d --no-deps sub2api
+```
+
+新しいバージョンが互換性のないデータベース移行を実行した場合は、移行前の
+データベースバックアップも復元してください。
+
+### docker run の場合
+
+最初に `docker inspect sub2api > sub2api-before-bepusdt-inspect.json` を実行し、
+データベースとマウントディレクトリをバックアップします。
+`hematomaleap/sub2api:latest` を取得し、元と同じ環境変数、ネットワーク、ポート、
+ボリュームを使い、イメージ名だけを変更してコンテナを再作成します。新しい
+コンテナのヘルスチェックが通るまで、旧コンテナは別名で残してください。
+
+### systemd / バイナリの場合
+
+既存バイナリが `/opt/sub2api/sub2api` にあることを確認して実行します：
+
+```bash
+curl -sSL https://raw.githubusercontent.com/hematomaleap/sub2api/refs/heads/bepusdt/deploy/install.sh -o /tmp/sub2api-bepusdt-install.sh
+sudo bash /tmp/sub2api-bepusdt-install.sh upgrade
+sudo systemctl status sub2api
+sudo journalctl -u sub2api -n 100 --no-pager
+```
+
+スクリプトはサービスを短時間停止し、旧バイナリを
+`/opt/sub2api/sub2api.backup` に保存して、本リポジトリの最新 Release を
+インストール後、サービスを再起動します。PostgreSQL、Redis、BEpusdt は変更しません。
+
+---
+
 # BEpusdt 決済連携
 
 Sub2API と BEpusdt は、2 つの独立したサービスとしてデプロイしてください。
@@ -43,16 +244,6 @@ docker run -d --name bepusdt --restart=unless-stopped \
 
 本番環境では HTTPS リバースプロキシとバックアップを構成し、`BEPUSDT_IMAGE`
 で検証済みのイメージバージョンを固定することを推奨します。
-
-## 公式 Sub2API からの切り替え
-
-最初にデータベース、設定、データボリュームをバックアップしてください。
-Docker Compose の `sub2api` イメージを `hematomaleap/sub2api:latest` に変更し、
-`docker compose pull sub2api`、続いて
-`docker compose up -d --no-deps sub2api` を実行します。既存の環境変数、ネットワーク、
-ボリューム設定はそのまま保持してください。公式版の管理画面にある更新ボタンは
-`Wei-Shaw/sub2api` を参照するため、最初の切り替えには使用できません。本版への
-切り替え後は `hematomaleap/sub2api` の Release が参照されます。
 
 ## Sub2API 側の設定
 
